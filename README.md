@@ -1,0 +1,441 @@
+# E-Commerce Backend (Spring Boot)
+
+Backend cho app Android `ecom_app`: tài khoản (đăng ký OTP email, JWT), danh mục, sản phẩm, giỏ hàng, đặt hàng, lịch sử mua hàng và trang quản trị.
+
+- [1. Chạy project](#1-chạy-project)
+- [2. Cách hệ thống hoạt động](#2-cách-hệ-thống-hoạt-động)
+- [3. Quy ước chung cho FE](#3-quy-ước-chung-cho-fe)
+- [4. API xác thực](#4-api-xác-thực-auth)
+- [5. API người dùng](#5-api-người-dùng-cần-đăng-nhập)
+- [6. API admin](#6-api-admin-cần-role_admin)
+- [7. Cấu trúc code](#7-cấu-trúc-code)
+
+---
+
+## 1. Chạy project
+
+**Yêu cầu:** JDK 25, PostgreSQL (mặc định `localhost:5432`), Maven (hoặc `./mvnw` có sẵn).
+
+`application.properties` không có trên GitHub (chứa mật khẩu). Clone về thì tạo từ file mẫu rồi điền giá trị:
+
+```bash
+cp src/main/resources/application.properties.example src/main/resources/application.properties
+psql -h localhost -U postgres -c "CREATE DATABASE mobile_ck;"   # chỉ lần đầu
+./maven                       # chạy app (script đã set JAVA_HOME), tương đương ./mvnw spring-boot:run
+./mvnw clean package          # build ra target/ecom-backend-0.0.1-SNAPSHOT.jar
+```
+
+Server: `http://localhost:8080/api` (Android emulator: `http://10.0.2.2:8080/api`).
+Bảng trong DB được Hibernate tự tạo/cập nhật khi khởi động (`ddl-auto=update`).
+
+**Biến môi trường**
+
+| Biến | Mặc định | Ý nghĩa |
+|---|---|---|
+| `PORT` | `8080` | Cổng server |
+| `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | `jdbc:postgresql://localhost:5432/mobile_ck` / `postgres` / `123456` | Kết nối DB |
+| `MAIL_USERNAME` / `MAIL_PASSWORD` | trống | Gmail + App Password 16 ký tự để gửi OTP. Để trống thì OTP chỉ in ra log |
+| `JWT_SECRET` | giá trị dev | **Bắt buộc đổi khi deploy**, tối thiểu 32 ký tự |
+| `RECOMMENDATION_URL` | trống | URL microservice gợi ý sản phẩm trang chủ (xem mục 2.3) |
+
+---
+
+## 2. Cách hệ thống hoạt động
+
+### 2.1. Tài khoản và phân quyền
+- Đăng ký → tài khoản ở trạng thái `PENDING`, OTP 6 số gửi về email (hết hạn sau 5 phút, sai tối đa 5 lần).
+- Xác thực OTP → `ACTIVE`, lúc này mới đăng nhập được.
+- Đăng nhập trả về `accessToken` (JWT, 1 giờ) và `refreshToken` (30 ngày, dùng 1 lần).
+- Có 2 quyền: `ROLE_USER` và `ROLE_ADMIN`. Quyền nằm trong access token.
+- Admin khóa tài khoản (`BLOCKED`) → không đăng nhập/refresh được nữa; access token đang có hết hiệu lực sau tối đa 1 giờ.
+
+| Nhóm API | Ai gọi được |
+|---|---|
+| `/auth/**` (trừ `/auth/me`) | Ai cũng gọi được |
+| `GET /categories/**`, `GET /products/**` | Đã đăng nhập |
+| `POST/PUT/DELETE /categories/**`, `/products/**` | Admin |
+| `/admin/**` | Admin |
+| Còn lại (`/cart`, `/orders`, `/purchase-history`, `/users/me`) | Đã đăng nhập, chỉ thấy dữ liệu của chính mình |
+
+### 2.2. Luồng mua hàng
+
+```text
+Xem sản phẩm ──► Thêm vào giỏ (/cart/items) ──► Đặt từ giỏ (/orders/checkout) ─┐
+      │                                                                        ├─► Đơn PENDING (đã trừ kho)
+      └────────────► Mua ngay (/orders) ───────────────────────────────────────┘
+                                                                                     │
+       Người dùng hủy (chỉ khi PENDING) ◄────────────────────────────────────────────┤
+       Admin: PENDING ─► SHIPPING ─► DELIVERED ─► ghi Lịch sử mua hàng + tăng lượt bán
+              (admin hủy được khi chưa DELIVERED; hủy thì hoàn lại kho)
+```
+
+- **Giá do backend tính**: `tổng = giá hiện tại × số lượng`. FE không gửi giá.
+- **Đơn hàng lưu snapshot** tên, ảnh, giá lúc mua. Admin sửa/xóa sản phẩm sau đó không ảnh hưởng đơn cũ.
+- **Kho**: trừ khi đặt, hoàn khi hủy. Không đủ hàng → lỗi 400.
+- **Size**: sản phẩm có danh sách `size` thì khi thêm giỏ/đặt hàng **bắt buộc** gửi 1 size trong danh sách. Sản phẩm không có size thì bỏ qua.
+- **Giỏ hàng**: thêm lại cùng sản phẩm + cùng size thì cộng dồn số lượng. Giá trong giỏ là giá **hiện tại** của sản phẩm.
+- **Lịch sử mua hàng**: chỉ có đơn đã giao (`DELIVERED`). Người dùng xóa lịch sử không làm mất đơn hàng hay thống kê.
+- **Xóa danh mục** → sản phẩm thuộc danh mục đó chuyển về "không có danh mục". **Xóa sản phẩm** → tự xóa khỏi giỏ hàng của mọi người.
+
+### 2.3. Trang chủ
+`GET /products/home`: backend gọi microservice gợi ý `GET {RECOMMENDATION_URL}?userId={id}` (timeout 3 giây). Microservice phải trả về mảng JSON:
+```json
+[{ "id": 1, "name": "Áo thun", "price": 150000, "image": "https://..." }]
+```
+Nếu chưa cấu hình URL hoặc service lỗi, backend trả danh sách sản phẩm bán chạy nhất trong DB. Không phân trang.
+
+---
+
+## 3. Quy ước chung cho FE
+
+### Header
+| Header | Khi nào |
+|---|---|
+| `Content-Type: application/json` | Request có body |
+| `Authorization: Bearer <accessToken>` | Mọi API trừ nhóm `/auth` công khai |
+
+### Format response
+Mọi response (thành công lẫn lỗi) có dạng:
+```json
+{ "success": true, "message": "Thông báo tiếng Việt", "data": {} }
+```
+- `message` hiển thị thẳng cho người dùng được (toast/snackbar).
+- `data` là `null` khi lỗi hoặc API không có dữ liệu trả về.
+- Lỗi validation trả 400, `message` dạng `"<field>: <lỗi>"` (chỉ báo lỗi đầu tiên).
+
+### HTTP status
+| Status | Ý nghĩa |
+|---|---|
+| 200 / 201 | Thành công / tạo mới thành công |
+| 400 | Dữ liệu sai, hết hàng, sai size, không thể đổi trạng thái... |
+| 401 | Chưa đăng nhập, token sai hoặc hết hạn |
+| 403 | Không đủ quyền (gọi API admin), tài khoản chưa kích hoạt hoặc bị khóa |
+| 404 | Không tìm thấy (hoặc không phải dữ liệu của bạn) |
+| 409 | Trùng dữ liệu (email, tên danh mục) |
+| 500 | Lỗi server |
+
+### Kiểu dữ liệu
+- `price`, `totalPrice`... là **number** (VNĐ, có thể có 2 số thập phân).
+- Thời gian dạng `"2026-11-19T21:40:28.409"`: ISO-8601, **không có múi giờ**, là giờ Việt Nam.
+- `{id}` trong URL luôn là số.
+
+### Xử lý token hết hạn
+```text
+API trả 401 "Access token đã hết hạn"
+   └─► POST /auth/refresh (gửi cả refreshToken và accessToken cũ)
+          ├─ OK  ─► lưu CẶP TOKEN MỚI, gọi lại API
+          └─ lỗi ─► xóa token, về màn đăng nhập
+```
+⚠️ Mỗi refresh token chỉ dùng **1 lần**. Gửi lại token đã dùng sẽ bị coi là đánh cắp và **toàn bộ phiên bị thu hồi**. Khi nhiều request cùng nhận 401, FE chỉ gọi refresh **một lần**, các request khác chờ token mới.
+
+---
+
+## 4. API xác thực (`/auth`)
+
+| Method | Endpoint | Body | Kết quả `data` |
+|---|---|---|---|
+| POST | `/auth/register` | `{email, password, fullName, phone?}` | `User` (status `PENDING`), 201 |
+| POST | `/auth/verify-otp` | `{email, otp}` | `User` (status `ACTIVE`) |
+| POST | `/auth/resend-otp` | `{email}` | `null` |
+| POST | `/auth/login` | `{email, password}` | `AuthResponse` |
+| POST | `/auth/refresh` | `{refreshToken, accessToken}` | `AuthResponse` (cặp token mới) |
+| POST | `/auth/logout` | `{refreshToken}` (có thể bỏ trống) | `null`, luôn 200 |
+| GET | `/auth/me` | | `User` (cần token) |
+
+**Ràng buộc:** `password` 6–50 ký tự; `fullName` ≤ 100 ký tự; `phone` trống hoặc 10 số bắt đầu bằng `0`; `otp` đúng 6 chữ số.
+
+**AuthResponse**
+```json
+{
+  "accessToken": "eyJhbGciOi...",
+  "refreshToken": "q8VJ0m3k...",
+  "tokenType": "Bearer",
+  "accessTokenExpiresIn": 3600,
+  "refreshTokenExpiresIn": 2592000,
+  "user": { "...": "User" }
+}
+```
+
+**User**
+```json
+{
+  "id": 1, "email": "a@gmail.com", "fullName": "Nguyễn Văn A",
+  "phone": "0987654321", "address": "12 Lê Lợi, Q.1, TP.HCM",
+  "role": "ROLE_USER", "status": "ACTIVE", "createdAt": "2026-11-17T22:20:07.888"
+}
+```
+
+**Lỗi đáng chú ý**
+| API | Status | message | FE xử lý |
+|---|---|---|---|
+| register | 409 | Email đã được sử dụng... | |
+| verify-otp | 400 | Mã OTP không chính xác (còn N lần thử) | Cho nhập lại |
+| verify-otp | 400 | Đã nhập sai quá 5 lần / OTP hết hạn | Hiện nút "Gửi lại mã" |
+| login | 401 | Email hoặc mật khẩu không chính xác | |
+| login | 403 | Tài khoản chưa được kích hoạt... | Gọi `resend-otp`, sang màn OTP |
+| login | 403 | Tài khoản của bạn đã bị khóa | |
+
+> Email `PENDING` gọi lại `register` sẽ cập nhật thông tin và gửi OTP mới, không báo lỗi.
+
+---
+
+## 5. API người dùng (cần đăng nhập)
+
+### 5.1. Danh mục
+
+| Method | Endpoint | Kết quả `data` |
+|---|---|---|
+| GET | `/categories` | `Category[]` (sắp theo tên) |
+| GET | `/categories/{id}` | `Category` |
+
+```json
+{ "id": 1, "name": "Áo", "image": "https://..." }
+```
+
+### 5.2. Sản phẩm
+
+| Method | Endpoint | Mô tả | Kết quả `data` |
+|---|---|---|---|
+| GET | `/products/home` | Danh sách trang chủ, không phân trang | `ProductSummary[]` |
+| GET | `/products/search?keyword=áo&categoryId=1` | Tìm theo tên (không phân biệt hoa thường). Cả 2 tham số đều tùy chọn; chỉ gửi `categoryId` để xem sản phẩm theo danh mục. Không gửi gì → `[]` | `ProductSummary[]` |
+| GET | `/products/{id}` | Chi tiết sản phẩm | `ProductDetail` |
+
+**ProductSummary**
+```json
+{ "id": 1, "name": "Áo thun", "price": 150000, "image": "https://..." }
+```
+
+**ProductDetail**
+```json
+{
+  "id": 1, "name": "Áo thun", "price": 150000, "description": "Cotton 100%",
+  "quantity": 20, "soldCount": 5, "image": "https://...",
+  "size": ["S", "M", "L"],
+  "categoryId": 1, "categoryName": "Áo",
+  "createdAt": "...", "updatedAt": "..."
+}
+```
+`quantity` là số còn trong kho. `size` là `[]` nếu sản phẩm không có size.
+
+### 5.3. Giỏ hàng
+
+| Method | Endpoint | Body | Kết quả `data` |
+|---|---|---|---|
+| GET | `/cart` | | `Cart` |
+| POST | `/cart/items` | `{productId, quantity, size?}` | `Cart` |
+| PUT | `/cart/items/{itemId}` | `{quantity?, size?}` (gửi trường nào sửa trường đó) | `Cart` |
+| DELETE | `/cart/items/{itemId}` | | `Cart` |
+| DELETE | `/cart` | | `null` (xóa hết giỏ) |
+
+`quantity` từ 1 đến 1000 và không vượt quá số trong kho. Các API thêm/sửa/xóa đều trả về giỏ hàng mới nhất, FE không cần gọi lại `GET /cart`.
+
+**Cart**
+```json
+{
+  "items": [
+    {
+      "id": 7, "productId": 1, "name": "Áo thun", "image": "https://...", "size": "M",
+      "unitPrice": 150000, "quantity": 2, "totalPrice": 300000
+    }
+  ],
+  "totalQuantity": 2,
+  "totalPrice": 300000
+}
+```
+`id` của item là `itemId` dùng cho PUT/DELETE, khác với `productId`.
+
+### 5.4. Đơn hàng
+
+| Method | Endpoint | Body | Mô tả | Kết quả `data` |
+|---|---|---|---|---|
+| POST | `/orders` | `{productId, quantity, size?}` | Mua ngay 1 sản phẩm | `Order`, 201 |
+| POST | `/orders/checkout` | `{cartItemIds?: [7, 8]}` | Đặt từ giỏ. Bỏ trống `cartItemIds` (hoặc không gửi body) = đặt cả giỏ. Mỗi sản phẩm thành 1 đơn; các dòng đã đặt bị xóa khỏi giỏ | `Order[]`, 201 |
+| GET | `/orders?status=PENDING` | | Đơn của tôi, mới nhất trước. `status` tùy chọn | `Order[]` |
+| GET | `/orders/{id}` | | Chi tiết 1 đơn | `Order` |
+| PATCH | `/orders/{id}/cancel` | | Hủy đơn, chỉ khi `PENDING` | `Order` |
+
+**Order**
+```json
+{
+  "id": 15, "productId": 1, "name": "Áo thun", "image": "https://...", "size": "M",
+  "unitPrice": 150000, "quantity": 2, "totalPrice": 300000,
+  "status": "PENDING", "createdAt": "..."
+}
+```
+
+| `status` | Hiển thị gợi ý |
+|---|---|
+| `PENDING` | Chờ xác nhận (hiện nút Hủy) |
+| `SHIPPING` | Đang giao |
+| `DELIVERED` | Đã giao |
+| `CANCELLED` | Đã hủy |
+
+**Lỗi thường gặp:** `400 Sản phẩm "..." chỉ còn N trong kho`, `400 Vui lòng chọn size: S, M, L`, `400 Chỉ hủy được đơn đang chờ xác nhận`, `400 Giỏ hàng trống`.
+Checkout nhiều sản phẩm mà 1 sản phẩm lỗi thì **không đơn nào được tạo** và giỏ giữ nguyên.
+
+### 5.5. Lịch sử mua hàng
+
+| Method | Endpoint | Kết quả `data` |
+|---|---|---|
+| GET | `/purchase-history` | `PurchaseHistory[]`, mới nhất trước |
+| DELETE | `/purchase-history/{id}` | `null` |
+| DELETE | `/purchase-history` | `null` (xóa toàn bộ) |
+
+```json
+{
+  "id": 3, "orderId": 15, "productId": 1, "name": "Áo thun", "image": "https://...", "size": "M",
+  "unitPrice": 150000, "quantity": 2, "totalPrice": 300000, "purchasedAt": "..."
+}
+```
+
+### 5.6. Thông tin cá nhân và thống kê
+
+| Method | Endpoint | Body | Kết quả `data` |
+|---|---|---|---|
+| GET | `/users/me` | | `User` |
+| PUT | `/users/me` | `{fullName?, phone?, address?}` | `User` |
+| GET | `/users/me/stats` | | `UserStats` |
+
+`PUT /users/me`: gửi trường nào sửa trường đó. `phone`/`address` gửi `""` để xóa. `phone` phải là 10 số bắt đầu bằng `0`, `address` ≤ 255 ký tự.
+
+**UserStats**
+```json
+{
+  "totalSpent": 1250000,
+  "purchasedOrders": 4,
+  "cartItems": 2,
+  "shippingOrders": 1,
+  "pendingOrders": 1
+}
+```
+| Field | Ý nghĩa |
+|---|---|
+| `totalSpent` | Tổng tiền các đơn đã giao |
+| `purchasedOrders` | Số đơn đã giao |
+| `cartItems` | Số dòng trong giỏ hàng |
+| `shippingOrders` | Số đơn đang giao |
+| `pendingOrders` | Số đơn chờ xác nhận |
+
+---
+
+## 6. API admin (cần `ROLE_ADMIN`)
+
+User thường gọi các API này nhận **403**.
+
+### 6.1. Quản lý danh mục
+
+| Method | Endpoint | Body |
+|---|---|---|
+| POST | `/categories` | `{name, image?}` |
+| PUT | `/categories/{id}` | `{name, image?}` (không gửi `image` = giữ nguyên, `""` = xóa ảnh) |
+| DELETE | `/categories/{id}` | |
+
+`name` bắt buộc, ≤ 100 ký tự, không trùng (409). Trả về `Category`.
+
+### 6.2. Quản lý sản phẩm
+
+| Method | Endpoint | Body | Kết quả `data` |
+|---|---|---|---|
+| GET | `/admin/products` | | `AdminProduct[]` (đầy đủ, có `forAI`) |
+| GET | `/admin/products/{id}` | | `AdminProduct` |
+| GET | `/admin/products/low-stock?threshold=5` | | Sản phẩm còn ≤ `threshold` món, ít nhất trước |
+| POST | `/products` | `ProductRequest` | `AdminProduct`, 201 |
+| PUT | `/products/{id}` | `ProductRequest` | `AdminProduct` |
+| DELETE | `/products/{id}` | | `null` |
+
+**ProductRequest**
+```json
+{
+  "name": "Áo thun",
+  "price": 150000,
+  "quantity": 20,
+  "description": "Cotton 100%",
+  "image": "https://...",
+  "size": ["S", "M", "L"],
+  "categoryId": 1,
+  "soldCount": 0,
+  "forAI": { "tags": ["basic", "summer"] }
+}
+```
+| Field | Bắt buộc | Khi sửa (PUT) |
+|---|---|---|
+| `name` (≤ 255), `price` (≥ 0), `quantity` (≥ 0) | Có | Bắt buộc gửi lại |
+| `description`, `soldCount` | Không | Không gửi = giữ nguyên |
+| `image` (≤ 2048) | Không | Không gửi = giữ nguyên, `""` = xóa |
+| `size` (mảng, mỗi phần tử ≤ 50 ký tự) | Không | Không gửi = giữ nguyên, `[]` = xóa hết |
+| `categoryId` | Không | Không gửi = giữ nguyên, `0` = bỏ danh mục |
+| `forAI` (JSON bất kỳ) | Không | Không gửi = giữ nguyên, `null` = xóa |
+
+`AdminProduct` = `ProductDetail` + trường `forAI`.
+
+### 6.3. Quản lý đơn hàng
+
+| Method | Endpoint | Body | Kết quả `data` |
+|---|---|---|---|
+| GET | `/admin/orders?status=&userId=` | | `AdminOrder[]` (lọc tùy chọn) |
+| GET | `/admin/orders/{id}` | | `AdminOrder` |
+| PATCH | `/admin/orders/{id}/status` | `{status}` | `AdminOrder` |
+
+Chuyển trạng thái hợp lệ: `PENDING → SHIPPING | CANCELLED`, `SHIPPING → DELIVERED | CANCELLED`. Sai luồng → 400.
+
+**AdminOrder** = `Order` + thông tin người nhận:
+```json
+{
+  "...": "các trường của Order",
+  "userId": 3, "userEmail": "a@gmail.com", "userFullName": "Nguyễn Văn A",
+  "userPhone": "0987654321", "userAddress": "12 Lê Lợi, Q.1",
+  "updatedAt": "...", "deliveredAt": null
+}
+```
+
+### 6.4. Quản lý người dùng
+
+| Method | Endpoint | Body | Kết quả `data` |
+|---|---|---|---|
+| GET | `/admin/users?keyword=&status=` | | `User[]`. `keyword` tìm theo email, họ tên, SĐT |
+| GET | `/admin/users/{id}` | | `{ user: User, stats: UserStats }` |
+| PATCH | `/admin/users/{id}/status` | `{"status": "BLOCKED"}` hoặc `"ACTIVE"` | `User` |
+
+Không thể tự khóa mình hoặc khóa admin khác.
+
+### 6.5. Thống kê
+
+| Method | Endpoint | Kết quả `data` |
+|---|---|---|
+| GET | `/admin/stats/dashboard` | `Dashboard` |
+| GET | `/admin/stats/top-products?limit=10` | Sản phẩm bán chạy (tối đa 50): `{id, name, image, price, soldCount, quantity}[]` |
+| GET | `/admin/stats/categories` | Số sản phẩm mỗi danh mục: `{id, name, image, productCount}[]` |
+
+**Dashboard**
+```json
+{
+  "totalRevenue": 12500000,
+  "revenueToday": 300000,
+  "revenueThisMonth": 4200000,
+  "totalOrders": 58,
+  "ordersByStatus": { "PENDING": 5, "SHIPPING": 3, "DELIVERED": 45, "CANCELLED": 5 },
+  "totalUsers": 120, "activeUsers": 110, "blockedUsers": 2, "newUsersThisMonth": 15,
+  "totalProducts": 40, "outOfStockProducts": 3, "totalCategories": 6
+}
+```
+Doanh thu chỉ tính đơn đã giao.
+
+---
+
+## 7. Cấu trúc code
+
+Mỗi tầng chia theo tính năng; interface ở gốc, class triển khai trong `impl/`.
+
+```text
+com.example.ecom.backend
+├── config/        SecurityConfig (phân quyền), JwtConfig, AppConfig
+├── security/      CurrentUser (lấy userId từ token), xử lý lỗi 401/403
+├── controller/    auth, category, product, cart, order, history, user, admin
+├── service/       nghiệp vụ tương ứng + email, token, recommendation (gọi microservice)
+├── repository/    Spring Data JPA
+├── entity/        user, otp, token, category, product, cart, order, history
+├── dto/           request/response theo tính năng, common/ApiResponse
+└── exception/     ApiException + GlobalExceptionHandler
+```
+
+**Bảng trong DB:** `users`, `otp_tokens`, `refresh_tokens`, `categories`, `products`, `cart_items`, `orders`, `purchase_histories`.

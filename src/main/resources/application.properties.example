@@ -1,0 +1,58 @@
+spring.application.name=ecom-backend
+
+server.port=${PORT:8080}
+# Mọi API có prefix /api (app Android gọi http://<host>:8080/api/...)
+server.servlet.context-path=/api
+
+# ==============================================================================
+# DATABASE: PostgreSQL
+# ==============================================================================
+# Đổi qua biến môi trường DB_URL / DB_USERNAME / DB_PASSWORD khi deploy.
+spring.datasource.url=${DB_URL:jdbc:postgresql://localhost:5432/mobile_ck}
+spring.datasource.username=${DB_USERNAME:postgres}
+spring.datasource.password=${DB_PASSWORD:}
+# update: Hibernate tự tạo/cập nhật bảng theo các class @Entity (tiện khi đang học/dev).
+spring.jpa.hibernate.ddl-auto=update
+spring.jpa.open-in-view=false
+# Đặt true nếu muốn xem câu SQL Hibernate sinh ra
+spring.jpa.show-sql=false
+
+# ==============================================================================
+# CẤU HÌNH GỬI MAIL SMTP (Mặc định cấu hình cho Gmail SMTP)
+# ==============================================================================
+# Khi chạy thật, bạn có thể truyền qua biến môi trường hoặc cấu hình trực tiếp:
+# MAIL_USERNAME: Địa chỉ Gmail của bạn (vd: your-email@gmail.com)
+# MAIL_PASSWORD: Mật khẩu ứng dụng (App Password 16 ký tự của Google)
+# ==============================================================================
+spring.mail.host=${MAIL_HOST:smtp.gmail.com}
+spring.mail.port=${MAIL_PORT:587}
+spring.mail.username=${MAIL_USERNAME:}
+spring.mail.password=${MAIL_PASSWORD:}
+spring.mail.properties.mail.smtp.auth=true
+spring.mail.properties.mail.smtp.starttls.enable=true
+spring.mail.properties.mail.smtp.starttls.required=true
+spring.mail.properties.mail.smtp.connectiontimeout=5000
+spring.mail.properties.mail.smtp.timeout=5000
+spring.mail.properties.mail.smtp.writetimeout=5000
+
+# Thông tin người gửi hiển thị trong hộp thư người nhận
+app.mail.from=${MAIL_FROM:${spring.mail.username:noreply@ecom.com}}
+app.mail.from-name=${MAIL_FROM_NAME:Shobi}
+
+# ==============================================================================
+# CẤU HÌNH JWT (Access Token & Refresh Token)
+# ==============================================================================
+# JWT_SECRET tối thiểu 32 ký tự (256 bits). Dev có giá trị mặc định, Production cần đổi.
+app.jwt.secret=${JWT_SECRET:}
+app.jwt.access-token-ttl=1h
+app.jwt.refresh-token-ttl=30d
+app.jwt.cleanup-cron=0 0 3 * * ?
+
+
+# ==============================================================================
+# MICROSERVICE GỢI Ý SẢN PHẨM (trang chủ)
+# ==============================================================================
+# Backend gọi GET {url}?userId={id}, service trả về mảng [{id,name,price,image}].
+# Để trống hoặc service lỗi -> trả danh sách bán chạy từ DB.
+app.recommendation.url=${RECOMMENDATION_URL:}
+app.recommendation.timeout=3s
