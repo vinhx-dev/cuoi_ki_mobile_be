@@ -61,7 +61,7 @@ public class Product {
     private Integer soldCount = 0;
 
     /** URL ảnh duy nhất của sản phẩm. */
-    @Column(name = "image", length = 2048)
+    @Column(name = "image", columnDefinition = "TEXT")
     private String image;
 
     /** Danh sách kích cỡ, không bắt buộc. Lưu dạng mảng JSON (jsonb). */

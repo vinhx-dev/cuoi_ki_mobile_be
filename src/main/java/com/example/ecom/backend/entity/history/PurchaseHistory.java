@@ -35,7 +35,7 @@ public class PurchaseHistory {
     @Column(name = "product_name", nullable = false)
     private String productName;
 
-    @Column(name = "product_image", length = 2048)
+    @Column(name = "product_image", columnDefinition = "TEXT")
     private String productImage;
 
     @Column(length = 50)

@@ -36,7 +36,6 @@ public record ProductRequest(
         @Min(value = 0, message = "Số lượt mua không được âm")
         Integer soldCount,
 
-        @Size(max = 2048, message = "URL ảnh tối đa 2048 ký tự")
         String image,
 
         List<@NotBlank(message = "Size không được để trống") @Size(max = 50, message = "Size tối đa 50 ký tự") String> size,

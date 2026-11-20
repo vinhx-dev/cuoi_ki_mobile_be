@@ -9,7 +9,6 @@ public record CategoryRequest(
         @Size(max = 100, message = "Tên danh mục tối đa 100 ký tự")
         String name,
 
-        @Size(max = 2048, message = "URL ảnh tối đa 2048 ký tự")
         String image
 ) {
 }
