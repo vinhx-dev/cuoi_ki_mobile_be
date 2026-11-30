@@ -5,7 +5,6 @@ import com.example.ecom.backend.dto.product.response.ProductDetailResponse;
 import com.example.ecom.backend.dto.product.response.ProductResponse;
 import com.example.ecom.backend.dto.product.response.ProductSummaryResponse;
 import com.example.ecom.backend.repository.category.CategoryRepository;
-import com.example.ecom.backend.service.recommendation.RecommendationClient;
 import com.example.ecom.backend.entity.product.Product;
 import com.example.ecom.backend.exception.ApiException;
 import com.example.ecom.backend.repository.product.ProductRepository;
@@ -26,27 +25,19 @@ public class ProductServiceImpl implements ProductService {
 
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
-    private final RecommendationClient recommendationClient;
-
-    @Override
-    @Transactional(readOnly = true)
-    public List<ProductSummaryResponse> getHome(Long userId) {
-        return recommendationClient.getHomeProducts(userId)
-                .orElseGet(() -> productRepository.findAllByOrderBySoldCountDescIdDesc().stream()
-                        .map(ProductSummaryResponse::fromEntity)
-                        .toList());
-    }
 
     @Override
     @Transactional(readOnly = true)
     public List<ProductSummaryResponse> search(String keyword, Long categoryId) {
-        String kw = keyword == null ? "" : keyword.trim();
+        String kw = (keyword == null || "null".equalsIgnoreCase(keyword.trim())) ? "" : keyword.trim();
+        List<Product> products;
         if (kw.isEmpty() && categoryId == null) {
-            return List.of();
+            products = productRepository.findAllByOrderByIdDesc();
+        } else if (categoryId == null) {
+            products = productRepository.findByNameContainingIgnoreCaseOrderByIdDesc(kw);
+        } else {
+            products = productRepository.findByCategoryIdAndNameContainingIgnoreCaseOrderByIdDesc(categoryId, kw);
         }
-        List<Product> products = categoryId == null
-                ? productRepository.findByNameContainingIgnoreCaseOrderByIdDesc(kw)
-                : productRepository.findByCategoryIdAndNameContainingIgnoreCaseOrderByIdDesc(categoryId, kw);
         return products.stream().map(ProductSummaryResponse::fromEntity).toList();
     }
 
@@ -54,20 +45,6 @@ public class ProductServiceImpl implements ProductService {
     @Transactional(readOnly = true)
     public ProductDetailResponse getDetail(Long id) {
         return ProductDetailResponse.fromEntity(findProduct(id));
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public List<ProductResponse> getAll() {
-        return productRepository.findAllByOrderByIdDesc().stream()
-                .map(ProductResponse::fromEntity)
-                .toList();
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public ProductResponse getById(Long id) {
-        return ProductResponse.fromEntity(findProduct(id));
     }
 
     @Override

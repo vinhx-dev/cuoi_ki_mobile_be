@@ -34,19 +34,19 @@ public class CartController {
         return ResponseEntity.ok(ApiResponse.ok("Đã thêm vào giỏ hàng", cartService.addItem(CurrentUser.id(jwt), request)));
     }
 
-    @PutMapping("/items/{id:\\d{1,18}}")
+    @PostMapping("/items/{id:\\d{1,18}}/update")
     public ResponseEntity<ApiResponse<CartResponse>> update(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id,
                                                           @Valid @RequestBody UpdateCartItemRequest request) {
         return ResponseEntity.ok(ApiResponse.ok("Cập nhật giỏ hàng thành công",
                 cartService.updateItem(CurrentUser.id(jwt), id, request)));
     }
 
-    @DeleteMapping("/items/{id:\\d{1,18}}")
+    @PostMapping("/items/{id:\\d{1,18}}/delete")
     public ResponseEntity<ApiResponse<CartResponse>> remove(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.ok("Đã xóa khỏi giỏ hàng", cartService.removeItem(CurrentUser.id(jwt), id)));
     }
 
-    @DeleteMapping
+    @PostMapping("/clear")
     public ResponseEntity<ApiResponse<Void>> clear(@AuthenticationPrincipal Jwt jwt) {
         cartService.clear(CurrentUser.id(jwt));
         return ResponseEntity.ok(ApiResponse.ok("Đã xóa toàn bộ giỏ hàng", null));

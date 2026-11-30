@@ -9,18 +9,12 @@ import java.util.List;
 
 public interface ProductService {
 
-    // Người dùng
-    List<ProductSummaryResponse> getHome(Long userId);
-
+    // Người dùng & Admin
     List<ProductSummaryResponse> search(String keyword, Long categoryId);
 
     ProductDetailResponse getDetail(Long id);
 
     // Admin
-    List<ProductResponse> getAll();
-
-    ProductResponse getById(Long id);
-
     ProductResponse create(ProductRequest request);
 
     ProductResponse update(Long id, ProductRequest request);

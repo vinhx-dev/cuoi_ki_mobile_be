@@ -28,12 +28,6 @@ public class CategoryServiceImpl implements CategoryService {
     }
 
     @Override
-    @Transactional(readOnly = true)
-    public CategoryResponse getById(Long id) {
-        return CategoryResponse.fromEntity(find(id));
-    }
-
-    @Override
     @Transactional
     public CategoryResponse create(CategoryRequest request) {
         String name = request.name().trim();

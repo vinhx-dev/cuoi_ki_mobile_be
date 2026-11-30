@@ -51,7 +51,7 @@ public class OrderController {
         return ResponseEntity.ok(ApiResponse.ok(orderService.getMyOrder(CurrentUser.id(jwt), id)));
     }
 
-    @PatchMapping("/{id:\\d{1,18}}/cancel")
+    @PostMapping("/{id:\\d{1,18}}/cancel")
     public ResponseEntity<ApiResponse<OrderResponse>> cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.ok("Hủy đơn hàng thành công", orderService.cancel(CurrentUser.id(jwt), id)));
     }

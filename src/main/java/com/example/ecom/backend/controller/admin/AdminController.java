@@ -4,7 +4,6 @@ import com.example.ecom.backend.dto.admin.request.UpdateUserStatusRequest;
 import com.example.ecom.backend.dto.admin.response.*;
 import com.example.ecom.backend.dto.common.ApiResponse;
 import com.example.ecom.backend.dto.order.request.UpdateOrderStatusRequest;
-import com.example.ecom.backend.dto.product.response.ProductResponse;
 import com.example.ecom.backend.dto.user.response.UserResponse;
 import com.example.ecom.backend.entity.order.OrderStatus;
 import com.example.ecom.backend.entity.user.UserStatus;
@@ -12,7 +11,6 @@ import com.example.ecom.backend.security.CurrentUser;
 import com.example.ecom.backend.service.admin.AdminStatsService;
 import com.example.ecom.backend.service.admin.AdminUserService;
 import com.example.ecom.backend.service.order.OrderService;
-import com.example.ecom.backend.service.product.ProductService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -28,7 +26,6 @@ import java.util.List;
 @RequiredArgsConstructor
 public class AdminController {
 
-    private final ProductService productService;
     private final OrderService orderService;
     private final AdminStatsService statsService;
     private final AdminUserService adminUserService;
@@ -51,18 +48,7 @@ public class AdminController {
         return ResponseEntity.ok(ApiResponse.ok(statsService.categories()));
     }
 
-    // ---------- Sản phẩm ----------
-
-    /** Danh sách sản phẩm đầy đủ (kể cả forAI). */
-    @GetMapping("/products")
-    public ResponseEntity<ApiResponse<List<ProductResponse>>> products() {
-        return ResponseEntity.ok(ApiResponse.ok(productService.getAll()));
-    }
-
-    @GetMapping("/products/{id:\\d{1,18}}")
-    public ResponseEntity<ApiResponse<ProductResponse>> product(@PathVariable Long id) {
-        return ResponseEntity.ok(ApiResponse.ok(productService.getById(id)));
-    }
+    // ---------- Thống kê sản phẩm ----------
 
     /** Sản phẩm sắp hết hàng (số lượng <= threshold). */
     @GetMapping("/products/low-stock")
@@ -86,7 +72,7 @@ public class AdminController {
     }
 
     /** PENDING -> SHIPPING -> DELIVERED; hủy được khi chưa giao. */
-    @PatchMapping("/orders/{id:\\d{1,18}}/status")
+    @PostMapping("/orders/{id:\\d{1,18}}/status")
     public ResponseEntity<ApiResponse<AdminOrderResponse>> updateOrderStatus(@PathVariable Long id,
                                                                            @Valid @RequestBody UpdateOrderStatusRequest request) {
         return ResponseEntity.ok(ApiResponse.ok("Cập nhật trạng thái đơn hàng thành công",
@@ -109,7 +95,7 @@ public class AdminController {
     }
 
     /** Khóa (BLOCKED) / mở khóa (ACTIVE) tài khoản. */
-    @PatchMapping("/users/{id:\\d{1,18}}/status")
+    @PostMapping("/users/{id:\\d{1,18}}/status")
     public ResponseEntity<ApiResponse<UserResponse>> updateUserStatus(@AuthenticationPrincipal Jwt jwt,
                                                                     @PathVariable Long id,
                                                                     @Valid @RequestBody UpdateUserStatusRequest request) {

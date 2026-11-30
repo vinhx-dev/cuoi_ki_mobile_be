@@ -5,6 +5,7 @@ import com.example.ecom.backend.entity.user.User;
 import com.example.ecom.backend.entity.user.UserStatus;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 public record UserResponse(
         Long id,
@@ -14,6 +15,7 @@ public record UserResponse(
         String address,
         Role role,
         UserStatus status,
+        List<Object> routine,
         LocalDateTime createdAt
 ) {
     public static UserResponse fromEntity(User user) {
@@ -28,6 +30,7 @@ public record UserResponse(
                 user.getAddress(),
                 user.getRole(),
                 user.getStatus(),
+                user.getRoutine() == null ? List.of() : user.getRoutine(),
                 user.getCreatedAt()
         );
     }

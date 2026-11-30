@@ -47,12 +47,3 @@ app.jwt.secret=${JWT_SECRET:}
 app.jwt.access-token-ttl=1h
 app.jwt.refresh-token-ttl=30d
 app.jwt.cleanup-cron=0 0 3 * * ?
-
-
-# ==============================================================================
-# MICROSERVICE GỢI Ý SẢN PHẨM (trang chủ)
-# ==============================================================================
-# Backend gọi GET {url}?userId={id}, service trả về mảng [{id,name,price,image}].
-# Để trống hoặc service lỗi -> trả danh sách bán chạy từ DB.
-app.recommendation.url=${RECOMMENDATION_URL:}
-app.recommendation.timeout=3s

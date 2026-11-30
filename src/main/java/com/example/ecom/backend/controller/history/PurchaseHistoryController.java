@@ -26,13 +26,13 @@ public class PurchaseHistoryController {
         return ResponseEntity.ok(ApiResponse.ok(service.getMyHistory(CurrentUser.id(jwt))));
     }
 
-    @DeleteMapping("/{id:\\d{1,18}}")
+    @PostMapping("/{id:\\d{1,18}}/delete")
     public ResponseEntity<ApiResponse<Void>> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
         service.delete(CurrentUser.id(jwt), id);
         return ResponseEntity.ok(ApiResponse.ok("Đã xóa lịch sử mua hàng", null));
     }
 
-    @DeleteMapping
+    @PostMapping("/clear")
     public ResponseEntity<ApiResponse<Void>> deleteAll(@AuthenticationPrincipal Jwt jwt) {
         service.deleteAll(CurrentUser.id(jwt));
         return ResponseEntity.ok(ApiResponse.ok("Đã xóa toàn bộ lịch sử mua hàng", null));

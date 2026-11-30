@@ -15,9 +15,6 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     List<Product> findAllByOrderByIdDesc();
 
-    /** Dự phòng cho trang chủ khi service gợi ý không phản hồi. */
-    List<Product> findAllByOrderBySoldCountDescIdDesc();
-
     List<Product> findByNameContainingIgnoreCaseOrderByIdDesc(String keyword);
 
     List<Product> findByCategoryIdAndNameContainingIgnoreCaseOrderByIdDesc(Long categoryId, String keyword);
