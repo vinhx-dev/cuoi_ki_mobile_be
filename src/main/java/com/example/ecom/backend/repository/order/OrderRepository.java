@@ -2,6 +2,8 @@ package com.example.ecom.backend.repository.order;
 
 import com.example.ecom.backend.entity.order.Order;
 import com.example.ecom.backend.entity.order.OrderStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -14,19 +16,35 @@ import java.util.Optional;
 
 public interface OrderRepository extends JpaRepository<Order, Long> {
 
-    List<Order> findAllByUserIdOrderByIdDesc(Long userId);
+    String MY_WHERE = """
+            from Order o
+            where o.user.id = :userId and (:status is null or o.status = :status)
+            """;
 
-    List<Order> findAllByUserIdAndStatusOrderByIdDesc(Long userId, OrderStatus status);
+    @Query("select o " + MY_WHERE + " and (:cursor is null or o.id < :cursor) order by o.id desc")
+    List<Order> findMyByCursor(@Param("userId") Long userId, @Param("status") OrderStatus status,
+                               @Param("cursor") Long cursor, Pageable pageable);
+
+    @Query(value = "select o " + MY_WHERE + " order by o.id desc", countQuery = "select count(o) " + MY_WHERE)
+    Page<Order> findMyByOffset(@Param("userId") Long userId, @Param("status") OrderStatus status, Pageable pageable);
 
     Optional<Order> findByIdAndUserId(Long id, Long userId);
 
     /** Admin: lọc theo trạng thái / người dùng (tham số null = bỏ qua), kèm thông tin người đặt. */
-    @Query("""
-            select o from Order o join fetch o.user u
+    String ADMIN_WHERE = """
             where (:status is null or o.status = :status)
-              and (:userId is null or u.id = :userId)
-            order by o.id desc""")
-    List<Order> searchForAdmin(@Param("status") OrderStatus status, @Param("userId") Long userId);
+              and (:userId is null or o.user.id = :userId)
+            """;
+
+    @Query("select o from Order o join fetch o.user " + ADMIN_WHERE
+            + " and (:cursor is null or o.id < :cursor) order by o.id desc")
+    List<Order> searchForAdminByCursor(@Param("status") OrderStatus status, @Param("userId") Long userId,
+                                       @Param("cursor") Long cursor, Pageable pageable);
+
+    @Query(value = "select o from Order o join fetch o.user " + ADMIN_WHERE + " order by o.id desc",
+            countQuery = "select count(o) from Order o " + ADMIN_WHERE)
+    Page<Order> searchForAdminByOffset(@Param("status") OrderStatus status, @Param("userId") Long userId,
+                                       Pageable pageable);
 
     @EntityGraph(attributePaths = "user")
     Optional<Order> findWithUserById(Long id);

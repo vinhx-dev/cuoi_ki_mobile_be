@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 
 /** Lịch sử mua hàng: ghi lại khi đơn chuyển sang DELIVERED. Người dùng xóa được, không ảnh hưởng đơn hàng. */
 @Entity
-@Table(name = "purchase_histories", indexes = @Index(name = "idx_purchase_histories_user", columnList = "user_id"))
+@Table(name = "purchase_histories", indexes = @Index(name = "idx_purchase_histories_user_id", columnList = "user_id, id"))
 @Getter
 @Setter
 @Builder

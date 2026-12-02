@@ -11,6 +11,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+import com.example.ecom.backend.service.storage.ImageStorageService;
 
 import java.util.List;
 
@@ -20,6 +22,7 @@ public class CategoryServiceImpl implements CategoryService {
 
     private final CategoryRepository categoryRepository;
     private final ProductRepository productRepository;
+    private final ImageStorageService imageStorageService;
 
     @Override
     @Transactional(readOnly = true)
@@ -29,25 +32,30 @@ public class CategoryServiceImpl implements CategoryService {
 
     @Override
     @Transactional
-    public CategoryResponse create(CategoryRequest request) {
+    public CategoryResponse create(CategoryRequest request, MultipartFile image) {
         String name = request.name().trim();
         if (categoryRepository.existsByNameIgnoreCase(name)) {
             throw new ApiException(HttpStatus.CONFLICT, "Tên danh mục đã tồn tại");
         }
-        Category category = Category.builder().name(name).image(blankToNull(request.image())).build();
+        String uploadedUrl = imageStorageService.upload(image, "categories");
+        Category category = Category.builder().name(name)
+                .image(uploadedUrl != null ? uploadedUrl : blankToNull(request.image())).build();
         return CategoryResponse.fromEntity(categoryRepository.saveAndFlush(category));
     }
 
     @Override
     @Transactional
-    public CategoryResponse update(Long id, CategoryRequest request) {
+    public CategoryResponse update(Long id, CategoryRequest request, MultipartFile image) {
         Category category = find(id);
         String name = request.name().trim();
         if (categoryRepository.existsByNameIgnoreCaseAndIdNot(name, id)) {
             throw new ApiException(HttpStatus.CONFLICT, "Tên danh mục đã tồn tại");
         }
         category.setName(name);
-        if (request.image() != null) {
+        String uploadedUrl = imageStorageService.upload(image, "categories");
+        if (uploadedUrl != null) {
+            category.setImage(uploadedUrl);
+        } else if (request.image() != null) {
             category.setImage(blankToNull(request.image()));
         }
         return CategoryResponse.fromEntity(categoryRepository.saveAndFlush(category));

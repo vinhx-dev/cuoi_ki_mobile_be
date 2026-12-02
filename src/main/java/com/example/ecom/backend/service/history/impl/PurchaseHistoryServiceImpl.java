@@ -1,5 +1,8 @@
 package com.example.ecom.backend.service.history.impl;
 
+import com.example.ecom.backend.dto.common.PageParams;
+import com.example.ecom.backend.dto.common.PageResponse;
+import com.example.ecom.backend.entity.history.PurchaseHistory;
 import com.example.ecom.backend.dto.history.response.PurchaseHistoryResponse;
 import com.example.ecom.backend.exception.ApiException;
 import com.example.ecom.backend.repository.history.PurchaseHistoryRepository;
@@ -19,9 +22,14 @@ public class PurchaseHistoryServiceImpl implements PurchaseHistoryService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<PurchaseHistoryResponse> getMyHistory(Long userId) {
-        return repository.findAllByUserIdOrderByIdDesc(userId).stream()
-                .map(PurchaseHistoryResponse::fromEntity).toList();
+    public PageResponse<PurchaseHistoryResponse> getMyHistory(Long userId, PageParams pageParams) {
+        if (pageParams.isCursor()) {
+            return PageResponse.ofCursor(
+                    repository.findMyByCursor(userId, pageParams.cursorId(), pageParams.cursorPageable()),
+                    pageParams.pageSize(), PurchaseHistory::getId, PurchaseHistoryResponse::fromEntity);
+        }
+        return PageResponse.ofPage(repository.findByUserIdOrderByIdDesc(userId, pageParams.offsetPageable()),
+                PurchaseHistoryResponse::fromEntity);
     }
 
     @Override

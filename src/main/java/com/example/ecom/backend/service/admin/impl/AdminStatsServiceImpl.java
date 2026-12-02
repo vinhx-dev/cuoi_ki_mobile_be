@@ -1,5 +1,7 @@
 package com.example.ecom.backend.service.admin.impl;
 
+import com.example.ecom.backend.dto.common.PageParams;
+import com.example.ecom.backend.dto.common.PageResponse;
 import com.example.ecom.backend.dto.admin.response.*;
 import com.example.ecom.backend.entity.order.OrderStatus;
 import com.example.ecom.backend.entity.user.UserStatus;
@@ -67,9 +69,10 @@ public class AdminStatsServiceImpl implements AdminStatsService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<TopProductResponse> lowStock(int threshold) {
-        return productRepository.findByQuantityLessThanEqualOrderByQuantityAsc(Math.max(0, threshold)).stream()
-                .map(TopProductResponse::fromEntity).toList();
+    public PageResponse<TopProductResponse> lowStock(int threshold, PageParams pageParams) {
+        // Sắp xếp theo số lượng nên chỉ hỗ trợ offset.
+        return PageResponse.ofPage(productRepository.findByQuantityLessThanEqualOrderByQuantityAscIdAsc(
+                Math.max(0, threshold), pageParams.requireOffset().offsetPageable()), TopProductResponse::fromEntity);
     }
 
     @Override

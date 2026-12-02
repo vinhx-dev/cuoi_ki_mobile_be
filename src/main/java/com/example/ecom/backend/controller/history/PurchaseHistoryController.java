@@ -1,5 +1,7 @@
 package com.example.ecom.backend.controller.history;
 
+import com.example.ecom.backend.dto.common.PageParams;
+import com.example.ecom.backend.dto.common.PageResponse;
 import com.example.ecom.backend.dto.history.response.PurchaseHistoryResponse;
 import com.example.ecom.backend.service.history.PurchaseHistoryService;
 import com.example.ecom.backend.dto.common.ApiResponse;
@@ -22,8 +24,9 @@ public class PurchaseHistoryController {
     private final PurchaseHistoryService service;
 
     @GetMapping
-    public ResponseEntity<ApiResponse<List<PurchaseHistoryResponse>>> get(@AuthenticationPrincipal Jwt jwt) {
-        return ResponseEntity.ok(ApiResponse.ok(service.getMyHistory(CurrentUser.id(jwt))));
+    public ResponseEntity<ApiResponse<PageResponse<PurchaseHistoryResponse>>> get(@AuthenticationPrincipal Jwt jwt,
+                                                                                 PageParams pageParams) {
+        return ResponseEntity.ok(ApiResponse.ok(service.getMyHistory(CurrentUser.id(jwt), pageParams)));
     }
 
     @PostMapping("/{id:\\d{1,18}}/delete")

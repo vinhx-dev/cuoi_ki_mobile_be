@@ -1,5 +1,7 @@
 package com.example.ecom.backend.service.admin.impl;
 
+import com.example.ecom.backend.dto.common.PageParams;
+import com.example.ecom.backend.dto.common.PageResponse;
 import com.example.ecom.backend.dto.admin.response.AdminUserDetailResponse;
 import com.example.ecom.backend.dto.user.response.UserResponse;
 import com.example.ecom.backend.entity.user.Role;
@@ -29,9 +31,15 @@ public class AdminUserServiceImpl implements AdminUserService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<UserResponse> search(String keyword, UserStatus status) {
+    public PageResponse<UserResponse> search(String keyword, UserStatus status, PageParams pageParams) {
         String kw = keyword == null ? "" : keyword.trim().toLowerCase(Locale.ROOT);
-        return userRepository.searchForAdmin(kw, status).stream().map(UserResponse::fromEntity).toList();
+        if (pageParams.isCursor()) {
+            return PageResponse.ofCursor(
+                    userRepository.searchForAdminByCursor(kw, status, pageParams.cursorId(), pageParams.cursorPageable()),
+                    pageParams.pageSize(), User::getId, UserResponse::fromEntity);
+        }
+        return PageResponse.ofPage(userRepository.searchForAdminByOffset(kw, status, pageParams.offsetPageable()),
+                UserResponse::fromEntity);
     }
 
     @Override

@@ -3,6 +3,13 @@ package com.example.ecom.backend.repository.user;
 import com.example.ecom.backend.entity.user.User;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import com.example.ecom.backend.entity.user.UserStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -22,13 +29,19 @@ public interface UserRepository extends JpaRepository<User, Long> {
     long countByCreatedAtGreaterThanEqual(java.time.LocalDateTime from);
 
     /** Admin: tìm theo email/họ tên/SĐT, lọc trạng thái (null = bỏ qua). */
-    @org.springframework.data.jpa.repository.Query("""
-            select u from User u
+    String ADMIN_WHERE = """
+            from User u
             where (:status is null or u.status = :status)
               and (:keyword = '' or lower(u.email) like concat('%', :keyword, '%')
                    or lower(u.fullName) like concat('%', :keyword, '%')
                    or u.phone like concat('%', :keyword, '%'))
-            order by u.id desc""")
-    java.util.List<User> searchForAdmin(@org.springframework.data.repository.query.Param("keyword") String keyword,
-                                        @org.springframework.data.repository.query.Param("status") com.example.ecom.backend.entity.user.UserStatus status);
+            """;
+
+    @Query("select u " + ADMIN_WHERE + " and (:cursor is null or u.id < :cursor) order by u.id desc")
+    List<User> searchForAdminByCursor(@Param("keyword") String keyword, @Param("status") UserStatus status,
+                                      @Param("cursor") Long cursor, Pageable pageable);
+
+    @Query(value = "select u " + ADMIN_WHERE + " order by u.id desc", countQuery = "select count(u) " + ADMIN_WHERE)
+    Page<User> searchForAdminByOffset(@Param("keyword") String keyword, @Param("status") UserStatus status,
+                                      Pageable pageable);
 }

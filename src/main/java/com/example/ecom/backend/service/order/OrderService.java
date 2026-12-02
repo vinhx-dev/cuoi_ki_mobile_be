@@ -1,5 +1,7 @@
 package com.example.ecom.backend.service.order;
 
+import com.example.ecom.backend.dto.common.PageParams;
+import com.example.ecom.backend.dto.common.PageResponse;
 import com.example.ecom.backend.dto.order.request.CheckoutCartRequest;
 import com.example.ecom.backend.dto.order.request.CreateOrderRequest;
 import com.example.ecom.backend.dto.admin.response.AdminOrderResponse;
@@ -15,14 +17,14 @@ public interface OrderService {
 
     List<OrderResponse> checkoutCart(Long userId, CheckoutCartRequest request);
 
-    List<OrderResponse> getMyOrders(Long userId, OrderStatus status);
+    PageResponse<OrderResponse> getMyOrders(Long userId, OrderStatus status, PageParams pageParams);
 
     OrderResponse getMyOrder(Long userId, Long orderId);
 
     OrderResponse cancel(Long userId, Long orderId);
 
     // Admin
-    List<AdminOrderResponse> getAll(OrderStatus status, Long userId);
+    PageResponse<AdminOrderResponse> getAll(OrderStatus status, Long userId, PageParams pageParams);
 
     AdminOrderResponse getById(Long orderId);
 

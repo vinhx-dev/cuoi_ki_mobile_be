@@ -37,6 +37,7 @@ Bảng trong DB được Hibernate tự tạo/cập nhật khi khởi động (`
 | `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | `jdbc:postgresql://localhost:5432/mobile_ck` / `postgres` / `123456` | Kết nối DB |
 | `MAIL_USERNAME` / `MAIL_PASSWORD` | trống | Gmail + App Password 16 ký tự để gửi OTP. Để trống thì OTP chỉ in ra log |
 | `JWT_SECRET` | giá trị dev | **Bắt buộc đổi khi deploy**, tối thiểu 32 ký tự |
+| `CLOUDINARY_CLOUD_NAME` / `CLOUDINARY_API_KEY` / `CLOUDINARY_API_SECRET` | trống | Tài khoản Cloudinary để lưu ảnh (lấy ở Cloudinary Dashboard). DB chỉ lưu link ảnh |
 
 ---
 
@@ -88,7 +89,8 @@ Xem sản phẩm (/products/search, /products/details/{id})
 ### Header
 | Header | Khi nào |
 |---|---|
-| `Content-Type: application/json` | Request có body |
+| `Content-Type: application/json` | Request có body JSON |
+| `Content-Type: multipart/form-data` | Thêm/sửa sản phẩm, danh mục **có kèm file ảnh** (xem [Upload ảnh](#upload-ảnh)) |
 | `Authorization: Bearer <accessToken>` | Mọi API trừ nhóm `/auth` công khai |
 
 ### Format response
@@ -115,6 +117,149 @@ Mọi response (thành công lẫn lỗi) có dạng:
 - `price`, `totalPrice`... là **number** (VNĐ, có thể có 2 số thập phân).
 - Thời gian dạng `"2026-11-19T21:40:28.409"`: ISO-8601, **không có múi giờ**, là giờ Việt Nam.
 - `{id}` trong URL luôn là số (`1–18` chữ số).
+
+### Phân trang
+
+Mọi API trả **danh sách dài** đều phân trang theo một chuẩn chung:
+`/products/search`, `/orders`, `/purchase-history`, `/admin/orders`, `/admin/users`, `/admin/products/low-stock`.
+
+> ⚠️ **Thay đổi so với bản cũ:** các API trên trước đây trả `data` là mảng. Giờ `data` là object, danh sách nằm trong `data.items`.
+> `GET /categories`, `GET /cart`, `/admin/stats/*` **không** phân trang, vẫn trả như cũ.
+
+**Query params (dùng chung):**
+
+| Param | Mặc định | Ý nghĩa |
+|---|---|---|
+| `paginationType` | `offset` | `offset` (theo số trang) hoặc `cursor` (cuộn vô hạn) |
+| `size` | `20` | Số item mỗi trang, từ 1 đến 100 |
+| `page` | `0` | Chỉ dùng với `offset`. Trang đầu là `0` |
+| `cursor` | trống | Chỉ dùng với `cursor`. Lần đầu bỏ trống, các lần sau gửi `nextCursor` của response trước |
+
+Các tham số nối bằng `&`: `/products/search?paginationType=cursor&size=20&keyword=ao`
+
+**Response offset:**
+```json
+{
+  "success": true, "message": "OK",
+  "data": {
+    "items": [ ... ],
+    "paginationType": "offset",
+    "size": 20,
+    "hasNext": true,
+    "page": 0,
+    "totalItems": 135,
+    "totalPages": 7
+  }
+}
+```
+
+**Response cursor:**
+```json
+{
+  "success": true, "message": "OK",
+  "data": {
+    "items": [ ... ],
+    "paginationType": "cursor",
+    "size": 20,
+    "hasNext": true,
+    "nextCursor": "MTIz"
+  }
+}
+```
+- `hasNext = false` (và không có `nextCursor`) nghĩa là đã hết dữ liệu.
+- `nextCursor` là chuỗi do server tạo, FE **không tự sinh hay sửa**, chỉ gửi lại nguyên văn.
+
+**Nên dùng loại nào?**
+
+| Màn hình | Loại |
+|---|---|
+| Danh sách cuộn vô hạn trên app (trang chủ, tìm kiếm, đơn của tôi, lịch sử) | `cursor`. Không bị trùng/sót item khi có dữ liệu mới thêm vào |
+| Bảng admin có nút số trang, cần hiện tổng số | `offset` |
+
+Khi đổi bộ lọc (`keyword`, `categoryIds`, `status`...) thì **bỏ `cursor` / về `page=0`** để tải lại từ đầu.
+
+**Lỗi:** `paginationType` sai, `page < 0`, `size` ngoài 1–100, `cursor` không hợp lệ → `400`. `/admin/products/low-stock` chỉ hỗ trợ `offset`, gửi `cursor` → `400`.
+
+**Ví dụ cuộn vô hạn (Kotlin/Retrofit):**
+```kotlin
+data class PageResponse<T>(
+    val items: List<T>,
+    val paginationType: String,
+    val size: Int,
+    val hasNext: Boolean,
+    val page: Int? = null,
+    val totalItems: Long? = null,
+    val totalPages: Int? = null,
+    val nextCursor: String? = null,
+)
+
+@GET("products/search")
+suspend fun searchProducts(
+    @Query("paginationType") type: String = "cursor",
+    @Query("size") size: Int = 20,
+    @Query("cursor") cursor: String? = null,   // null -> Retrofit bỏ param
+    @Query("keyword") keyword: String? = null,
+    @Query("categoryIds") categoryIds: String? = null, // "1,2,3"
+): ApiResponse<PageResponse<ProductSummary>>
+
+// Tải trang tiếp: chỉ gọi khi hasNext == true, truyền cursor = lastPage.nextCursor
+```
+
+### Upload ảnh
+
+Ảnh được lưu trên **Cloudinary**, DB chỉ lưu **link** (`https://res.cloudinary.com/...`). Mọi trường `image` trong response là link này, FE hiển thị thẳng (Glide/Coil).
+
+API thêm/sửa **sản phẩm** và **danh mục** nhận 2 kiểu body, cùng URL, server phân biệt theo `Content-Type`:
+
+| Kiểu | Khi nào | Body |
+|---|---|---|
+| `application/json` | Không đổi ảnh (hoặc tự có sẵn link ảnh) | JSON như cũ |
+| `multipart/form-data` | Có chọn file ảnh từ máy | part `data` + part `image` |
+
+**Các part của multipart:**
+
+| Part | Content-Type của part | Bắt buộc | Nội dung |
+|---|---|---|---|
+| `data` | **`application/json`** | Có | JSON giống hệt body kiểu JSON (`ProductRequest` / `CategoryRequest`) |
+| `image` | `image/*` (jpg, png, webp...) | Không | File ảnh, tối đa **10MB** |
+
+- Có gửi `image` → server upload lên Cloudinary và dùng link đó, **bỏ qua** trường `image` trong `data`.
+- Không gửi `image` → xử lý trường `image` trong `data` như kiểu JSON (không gửi = giữ nguyên, `""` = xóa ảnh).
+- Part `data` **phải** có Content-Type `application/json`, nếu không sẽ lỗi `415`.
+- File không phải ảnh → `400 File tải lên phải là ảnh`. Quá 10MB → `413`. Cloudinary lỗi → `502`.
+
+**Ví dụ Kotlin/Retrofit:**
+```kotlin
+@Multipart
+@POST("products")
+suspend fun createProduct(
+    @Part("data") data: RequestBody,
+    @Part image: MultipartBody.Part?,
+): ApiResponse<ProductDetail>
+
+@Multipart
+@POST("products/{id}/update")
+suspend fun updateProduct(
+    @Path("id") id: Long,
+    @Part("data") data: RequestBody,
+    @Part image: MultipartBody.Part?,
+): ApiResponse<ProductDetail>
+
+// Tạo part:
+val data = gson.toJson(productRequest).toRequestBody("application/json".toMediaType())
+val image = file?.let {
+    MultipartBody.Part.createFormData("image", it.name, it.asRequestBody("image/*".toMediaType()))
+}
+api.createProduct(data, image)
+```
+
+**Ví dụ curl:**
+```bash
+curl -X POST http://localhost:8080/api/products \
+  -H "Authorization: Bearer $TOKEN" \
+  -F 'data={"name":"Áo thun","price":150000,"quantity":20};type=application/json' \
+  -F 'image=@ao.jpg;type=image/jpeg'
+```
 
 ### Xử lý token hết hạn
 ```text
@@ -198,15 +343,18 @@ API trả 401 "Access token đã hết hạn"
 
 | Method | Endpoint | Mô tả | Kết quả `data` |
 |---|---|---|---|
-| GET | `/products/search?keyword=&categoryId=` | Tìm kiếm / lấy danh sách sản phẩm (xem quy tắc lọc bên dưới) | `ProductSummary[]` |
+| GET | `/products/search?keyword=&categoryIds=&paginationType=&size=&page=&cursor=` | Tìm kiếm / lấy danh sách sản phẩm, mới nhất trước ([phân trang](#phân-trang)) | `PageResponse<ProductSummary>` |
 | GET | `/products/details/{id}` | Chi tiết sản phẩm | `ProductDetail` |
 
-**Quy tắc `GET /products/search`:**
-- Không truyền `keyword` (hoặc rỗng / `"null"`) **và** không truyền `categoryId` (hoặc rỗng / `"null"`) → trả **toàn bộ sản phẩm** (`id DESC`).
-- Có `keyword` và `categoryId` null/`"null"` → tìm theo tên `keyword` (không phân biệt hoa/thường), bỏ qua `categoryId`.
-- `keyword` rỗng/null/`"null"` và có `categoryId` → lấy toàn bộ sản phẩm thuộc `categoryId` đó.
-- Có cả `keyword` và `categoryId` → lọc kết hợp danh mục và tên.
-- Truyền `categoryId` không hợp lệ (không phải số hoặc `"null"`) → lỗi `400`.
+**Bộ lọc `GET /products/search`:**
+
+| Param | Ý nghĩa |
+|---|---|
+| `keyword` | Tìm theo tên, không phân biệt hoa/thường. Bỏ trống / `"null"` = không lọc |
+| `categoryIds` | Một hoặc nhiều id danh mục, cách nhau bởi dấu phẩy: `categoryIds=1,2,3`. Bỏ trống = mọi danh mục. Có id không phải số → `400` |
+
+- Có cả `keyword` và `categoryIds` → lọc kết hợp (tên chứa keyword **và** thuộc một trong các danh mục).
+- Đổi tên so với bản cũ: `categoryId` → `categoryIds`.
 
 **ProductSummary**
 ```json
@@ -273,7 +421,7 @@ API trả 401 "Access token đã hết hạn"
 |---|---|---|---|---|
 | POST | `/orders` | `{productId, quantity, size?}` | Mua ngay 1 sản phẩm | `Order`, 201 |
 | POST | `/orders/checkout` | `{cartItemIds?: [7, 8]}` | Đặt từ giỏ. Bỏ trống `cartItemIds` (hoặc không gửi body) = đặt cả giỏ. Mỗi sản phẩm thành 1 đơn; các dòng đã đặt bị xóa khỏi giỏ | `Order[]`, 201 |
-| GET | `/orders?status=PENDING` | | Đơn của tôi, mới nhất trước. `status` tùy chọn | `Order[]` |
+| GET | `/orders?status=PENDING&paginationType=&size=&page=&cursor=` | | Đơn của tôi, mới nhất trước. `status` tùy chọn ([phân trang](#phân-trang)) | `PageResponse<Order>` |
 | GET | `/orders/{id}` | | Chi tiết 1 đơn | `Order` |
 | POST | `/orders/{id}/cancel` | | Hủy đơn, chỉ khi `PENDING` | `Order` |
 
@@ -300,7 +448,7 @@ Checkout nhiều sản phẩm mà 1 sản phẩm lỗi thì **không đơn nào 
 
 | Method | Endpoint | Kết quả `data` |
 |---|---|---|
-| GET | `/purchase-history` | `PurchaseHistory[]`, mới nhất trước |
+| GET | `/purchase-history?paginationType=&size=&page=&cursor=` | `PageResponse<PurchaseHistory>`, mới nhất trước ([phân trang](#phân-trang)) |
 | POST | `/purchase-history/{id}/delete` | `null` |
 | POST | `/purchase-history/clear` | `null` (xóa toàn bộ) |
 
@@ -353,20 +501,20 @@ User thường gọi các API này nhận **403**.
 
 | Method | Endpoint | Body |
 |---|---|---|
-| POST | `/categories` | `{name, image?}` |
-| POST | `/categories/{id}/update` | `{name, image?}` (không gửi `image` = giữ nguyên, `""` = xóa ảnh) |
+| POST | `/categories` | JSON `{name, image?}` **hoặc** multipart (`data` = `{name}`, `image` = file) |
+| POST | `/categories/{id}/update` | Như trên (không gửi `image` = giữ nguyên, `""` = xóa ảnh) |
 | POST | `/categories/{id}/delete` | |
 
-`name` bắt buộc, ≤ 100 ký tự, không trùng (409). Trả về `Category`.
+`name` bắt buộc, ≤ 100 ký tự, không trùng (409). Trả về `Category`. Upload ảnh: xem [Upload ảnh](#upload-ảnh).
 
 ### 6.2. Quản lý sản phẩm
 
 | Method | Endpoint | Body | Kết quả `data` |
 |---|---|---|---|
-| POST | `/products` | `ProductRequest` | `AdminProduct`, 201 |
-| POST | `/products/{id}/update` | `ProductRequest` | `AdminProduct` |
+| POST | `/products` | JSON `ProductRequest` **hoặc** multipart (`data` = `ProductRequest`, `image` = file) | `AdminProduct`, 201 |
+| POST | `/products/{id}/update` | Như trên | `AdminProduct` |
 | POST | `/products/{id}/delete` | | `null` |
-| GET | `/admin/products/low-stock?threshold=5` | | Sản phẩm còn ≤ `threshold` món, ít nhất trước |
+| GET | `/admin/products/low-stock?threshold=5&size=&page=` | | `PageResponse<{id, name, image, price, soldCount, quantity}>`: sản phẩm còn ≤ `threshold` món, ít nhất trước. **Chỉ `offset`** |
 
 **ProductRequest**
 ```json
@@ -391,13 +539,13 @@ User thường gọi các API này nhận **403**.
 | `categoryId` | Không | Không gửi = giữ nguyên, `0` = bỏ danh mục |
 | `forAI` (JSON bất kỳ) | Không | Không gửi = giữ nguyên, `null` = xóa |
 
-`AdminProduct` có cùng cấu trúc trường với `ProductDetail`.
+`AdminProduct` có cùng cấu trúc trường với `ProductDetail`. Upload file ảnh: xem [Upload ảnh](#upload-ảnh).
 
 ### 6.3. Quản lý đơn hàng
 
 | Method | Endpoint | Body | Kết quả `data` |
 |---|---|---|---|
-| GET | `/admin/orders?status=&userId=` | | `AdminOrder[]` (lọc tùy chọn) |
+| GET | `/admin/orders?status=&userId=&paginationType=&size=&page=&cursor=` | | `PageResponse<AdminOrder>` (lọc tùy chọn, mới nhất trước) |
 | GET | `/admin/orders/{id}` | | `AdminOrder` |
 | POST | `/admin/orders/{id}/status` | `{status}` | `AdminOrder` |
 
@@ -417,7 +565,7 @@ Chuyển trạng thái hợp lệ: `PENDING → SHIPPING | CANCELLED`, `SHIPPING
 
 | Method | Endpoint | Body | Kết quả `data` |
 |---|---|---|---|
-| GET | `/admin/users?keyword=&status=` | | `User[]`. `keyword` tìm theo email, họ tên, SĐT |
+| GET | `/admin/users?keyword=&status=&paginationType=&size=&page=&cursor=` | | `PageResponse<User>`. `keyword` tìm theo email, họ tên, SĐT |
 | GET | `/admin/users/{id}` | | `{ user: User, stats: UserStats }` |
 | POST | `/admin/users/{id}/status` | `{"status": "BLOCKED"}` hoặc `"ACTIVE"` | `User` |
 
@@ -453,13 +601,13 @@ Mỗi tầng chia theo tính năng; interface ở gốc, class triển khai tron
 
 ```text
 com.example.ecom.backend
-├── config/        SecurityConfig (phân quyền), JwtConfig, AppConfig
+├── config/        SecurityConfig (phân quyền), JwtConfig, AppConfig, CloudinaryConfig
 ├── security/      CurrentUser (lấy userId từ token), xử lý lỗi 401/403
 ├── controller/    auth, category, product, cart, order, history, user, admin
-├── service/       nghiệp vụ tương ứng + email, token
+├── service/       nghiệp vụ tương ứng + email, token, storage (upload ảnh Cloudinary)
 ├── repository/    Spring Data JPA
 ├── entity/        user, otp, token, category, product, cart, order, history
-├── dto/           request/response theo tính năng, common/ApiResponse
+├── dto/           request/response theo tính năng; common/ApiResponse, PageParams, PageResponse (phân trang)
 └── exception/     ApiException + GlobalExceptionHandler
 ```
 

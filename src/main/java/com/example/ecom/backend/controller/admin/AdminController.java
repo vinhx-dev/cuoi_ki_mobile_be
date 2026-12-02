@@ -1,5 +1,7 @@
 package com.example.ecom.backend.controller.admin;
 
+import com.example.ecom.backend.dto.common.PageParams;
+import com.example.ecom.backend.dto.common.PageResponse;
 import com.example.ecom.backend.dto.admin.request.UpdateUserStatusRequest;
 import com.example.ecom.backend.dto.admin.response.*;
 import com.example.ecom.backend.dto.common.ApiResponse;
@@ -52,18 +54,20 @@ public class AdminController {
 
     /** Sản phẩm sắp hết hàng (số lượng <= threshold). */
     @GetMapping("/products/low-stock")
-    public ResponseEntity<ApiResponse<List<TopProductResponse>>> lowStock(
-            @RequestParam(defaultValue = "5") int threshold) {
-        return ResponseEntity.ok(ApiResponse.ok(statsService.lowStock(threshold)));
+    public ResponseEntity<ApiResponse<PageResponse<TopProductResponse>>> lowStock(
+            @RequestParam(defaultValue = "5") int threshold,
+            PageParams pageParams) {
+        return ResponseEntity.ok(ApiResponse.ok(statsService.lowStock(threshold, pageParams)));
     }
 
     // ---------- Đơn hàng ----------
 
     @GetMapping("/orders")
-    public ResponseEntity<ApiResponse<List<AdminOrderResponse>>> orders(
+    public ResponseEntity<ApiResponse<PageResponse<AdminOrderResponse>>> orders(
             @RequestParam(required = false) OrderStatus status,
-            @RequestParam(required = false) Long userId) {
-        return ResponseEntity.ok(ApiResponse.ok(orderService.getAll(status, userId)));
+            @RequestParam(required = false) Long userId,
+            PageParams pageParams) {
+        return ResponseEntity.ok(ApiResponse.ok(orderService.getAll(status, userId, pageParams)));
     }
 
     @GetMapping("/orders/{id:\\d{1,18}}")
@@ -82,10 +86,11 @@ public class AdminController {
     // ---------- Người dùng ----------
 
     @GetMapping("/users")
-    public ResponseEntity<ApiResponse<List<UserResponse>>> users(
+    public ResponseEntity<ApiResponse<PageResponse<UserResponse>>> users(
             @RequestParam(required = false) String keyword,
-            @RequestParam(required = false) UserStatus status) {
-        return ResponseEntity.ok(ApiResponse.ok(adminUserService.search(keyword, status)));
+            @RequestParam(required = false) UserStatus status,
+            PageParams pageParams) {
+        return ResponseEntity.ok(ApiResponse.ok(adminUserService.search(keyword, status, pageParams)));
     }
 
     /** Thông tin + thống kê mua sắm của 1 người dùng. */

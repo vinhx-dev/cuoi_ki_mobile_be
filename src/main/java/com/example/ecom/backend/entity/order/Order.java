@@ -14,7 +14,7 @@ import java.time.LocalDateTime;
  * Lưu snapshot tên/ảnh/giá tại thời điểm mua; productId không có FK để admin vẫn xóa được sản phẩm.
  */
 @Entity
-@Table(name = "orders", indexes = @Index(name = "idx_orders_user", columnList = "user_id"))
+@Table(name = "orders", indexes = @Index(name = "idx_orders_user_id", columnList = "user_id, id"))
 @Getter
 @Setter
 @Builder

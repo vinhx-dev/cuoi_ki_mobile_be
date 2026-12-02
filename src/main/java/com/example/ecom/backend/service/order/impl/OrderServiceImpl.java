@@ -1,5 +1,7 @@
 package com.example.ecom.backend.service.order.impl;
 
+import com.example.ecom.backend.dto.common.PageParams;
+import com.example.ecom.backend.dto.common.PageResponse;
 import com.example.ecom.backend.dto.order.request.CheckoutCartRequest;
 import com.example.ecom.backend.dto.order.request.CreateOrderRequest;
 import com.example.ecom.backend.dto.admin.response.AdminOrderResponse;
@@ -86,11 +88,14 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<OrderResponse> getMyOrders(Long userId, OrderStatus status) {
-        List<Order> orders = status == null
-                ? orderRepository.findAllByUserIdOrderByIdDesc(userId)
-                : orderRepository.findAllByUserIdAndStatusOrderByIdDesc(userId, status);
-        return orders.stream().map(OrderResponse::fromEntity).toList();
+    public PageResponse<OrderResponse> getMyOrders(Long userId, OrderStatus status, PageParams pageParams) {
+        if (pageParams.isCursor()) {
+            return PageResponse.ofCursor(
+                    orderRepository.findMyByCursor(userId, status, pageParams.cursorId(), pageParams.cursorPageable()),
+                    pageParams.pageSize(), Order::getId, OrderResponse::fromEntity);
+        }
+        return PageResponse.ofPage(orderRepository.findMyByOffset(userId, status, pageParams.offsetPageable()),
+                OrderResponse::fromEntity);
     }
 
     @Override
@@ -112,8 +117,14 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<AdminOrderResponse> getAll(OrderStatus status, Long userId) {
-        return orderRepository.searchForAdmin(status, userId).stream().map(AdminOrderResponse::fromEntity).toList();
+    public PageResponse<AdminOrderResponse> getAll(OrderStatus status, Long userId, PageParams pageParams) {
+        if (pageParams.isCursor()) {
+            return PageResponse.ofCursor(
+                    orderRepository.searchForAdminByCursor(status, userId, pageParams.cursorId(), pageParams.cursorPageable()),
+                    pageParams.pageSize(), Order::getId, AdminOrderResponse::fromEntity);
+        }
+        return PageResponse.ofPage(orderRepository.searchForAdminByOffset(status, userId, pageParams.offsetPageable()),
+                AdminOrderResponse::fromEntity);
     }
 
     @Override

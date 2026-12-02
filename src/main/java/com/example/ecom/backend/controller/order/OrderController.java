@@ -1,5 +1,7 @@
 package com.example.ecom.backend.controller.order;
 
+import com.example.ecom.backend.dto.common.PageParams;
+import com.example.ecom.backend.dto.common.PageResponse;
 import com.example.ecom.backend.dto.order.request.CheckoutCartRequest;
 import com.example.ecom.backend.dto.order.request.CreateOrderRequest;
 import com.example.ecom.backend.dto.order.response.OrderResponse;
@@ -41,9 +43,10 @@ public class OrderController {
     }
 
     @GetMapping
-    public ResponseEntity<ApiResponse<List<OrderResponse>>> myOrders(@AuthenticationPrincipal Jwt jwt,
-                                                                   @RequestParam(required = false) OrderStatus status) {
-        return ResponseEntity.ok(ApiResponse.ok(orderService.getMyOrders(CurrentUser.id(jwt), status)));
+    public ResponseEntity<ApiResponse<PageResponse<OrderResponse>>> myOrders(@AuthenticationPrincipal Jwt jwt,
+                                                                           @RequestParam(required = false) OrderStatus status,
+                                                                           PageParams pageParams) {
+        return ResponseEntity.ok(ApiResponse.ok(orderService.getMyOrders(CurrentUser.id(jwt), status, pageParams)));
     }
 
     @GetMapping("/{id:\\d{1,18}}")

@@ -47,3 +47,11 @@ app.jwt.secret=${JWT_SECRET:}
 app.jwt.access-token-ttl=1h
 app.jwt.refresh-token-ttl=30d
 app.jwt.cleanup-cron=0 0 3 * * ?
+
+# CLOUDINARY
+cloudinary.cloud-name=${CLOUDINARY_CLOUD_NAME:}
+cloudinary.api-key=${CLOUDINARY_API_KEY:}
+cloudinary.api-secret=${CLOUDINARY_API_SECRET:}
+cloudinary.folder=ecom
+spring.servlet.multipart.max-file-size=10MB
+spring.servlet.multipart.max-request-size=12MB
